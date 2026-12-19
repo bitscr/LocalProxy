@@ -1,0 +1,23 @@
+{
+  "name": "localproxy",
+  "version": "1.0.0",
+  "description": "Convert HTTP/HTTPS/SOCKS5/VLESS upstream nodes into independent local HTTP forward proxy ports with a lightweight web console.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bitscr/LocalProxy.git"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "better-sqlite3": "^12.8.0",
+    "express": "^5.2.1",
+    "proxy-chain": "^3.0.1"
+  }
+}

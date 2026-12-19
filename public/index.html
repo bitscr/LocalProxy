@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalProxy · 本地 HTTP 代理转发台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="5" cy="12" r="2.5"></circle>
+              <circle cx="19" cy="6" r="2.5"></circle>
+              <circle cx="19" cy="18" r="2.5"></circle>
+              <path d="M7.5 11.2 16.5 6.8"></path>
+              <path d="M7.5 12.8 16.5 17.2"></path>
+            </svg>
+          </div>
+          <div class="brand-copy">
+            <div class="brand-title-row">
+              <h1>LocalProxy</h1>
+              <span class="pool-badge" id="pool-badge" title="本地 HTTP 代理监听地址与端口池范围">127.0.0.1:12001–12100</span>
+            </div>
+            <p>上游节点转本地独立 HTTP 代理端口</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-ghost" id="btn-allowlist" title="上游白名单（SSRF 安全策略）">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            </svg>
+            <span>上游白名单</span>
+            <span class="dot-indicator" id="allowlist-dot" hidden></span>
+          </button>
+
+          <button type="button" class="btn btn-icon" id="btn-refresh" title="刷新节点状态" aria-label="刷新节点状态">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+              <path d="M21 3v6h-6"></path>
+            </svg>
+          </button>
+
+          <button type="button" class="btn btn-icon" id="btn-theme" title="切换深浅色主题" aria-label="切换深浅色主题">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"></path>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+
+          <button type="button" class="btn btn-primary" id="btn-open-add">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M12 5v14M5 12h14"></path>
+            </svg>
+            <span>添加节点</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container main-content">
+      <!-- KPI Strip -->
+      <section class="kpi-grid" aria-label="运行概览">
+        <article class="kpi-card">
+          <div class="kpi-label">全部节点</div>
+          <div class="kpi-value" id="stat-total">0</div>
+          <div class="kpi-sub" id="stat-protocols">等待导入节点</div>
+        </article>
+        <article class="kpi-card kpi-card-live" id="kpi-live-card">
+          <div class="kpi-label">
+            <span class="live-dot"></span>
+            转发中
+          </div>
+          <div class="kpi-value" id="stat-running">0</div>
+          <div class="kpi-sub">本地 HTTP 端口监听中</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">已停止</div>
+          <div class="kpi-value" id="stat-stopped">0</div>
+          <div class="kpi-sub">端口已关闭</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">测速均延迟</div>
+          <div class="kpi-value" id="stat-latency">—</div>
+          <div class="kpi-sub" id="stat-latency-sub">尚未进行连通性测速</div>
+        </article>
+      </section>
+
+      <!-- Toolbar -->
+      <section class="toolbar" aria-label="筛选与批量操作">
+        <div class="toolbar-left">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <path d="m21 21-4.35-4.35"></path>
+            </svg>
+            <input type="text" id="search-input" placeholder="搜索节点名、端口或出口 IP..." autocomplete="off" spellcheck="false" />
+            <kbd class="kbd-hint" id="search-kbd">/</kbd>
+          </div>
+
+          <div class="filter-pills" id="protocol-filters" role="group" aria-label="按协议筛选">
+            <button type="button" class="pill active" data-protocol="all">全部协议</button>
+            <button type="button" class="pill" data-protocol="vless">VLESS</button>
+            <button type="button" class="pill" data-protocol="socks">SOCKS5</button>
+            <button type="button" class="pill" data-protocol="http">HTTP/S</button>
+          </div>
+
+          <div class="segmented" id="status-filters" role="group" aria-label="按状态筛选">
+            <button type="button" class="seg-btn active" data-status="all">全部</button>
+            <button type="button" class="seg-btn" data-status="running">运行中</button>
+            <button type="button" class="seg-btn" data-status="stopped">已停止</button>
+          </div>
+        </div>
+
+        <div class="toolbar-right">
+          <button type="button" class="btn btn-subtle btn-sm" id="btn-copy-running" title="复制所有运行中节点的本地 HTTP 代理地址">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span>导出地址</span>
+          </button>
+          <button type="button" class="btn btn-subtle btn-sm" id="btn-test-all" title="对当前列表中的节点批量测速">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+            </svg>
+            <span>批量测速</span>
+          </button>
+          <button type="button" class="btn btn-subtle btn-sm" id="btn-start-all">全部启动</button>
+          <button type="button" class="btn btn-subtle btn-sm" id="btn-stop-all">全部停止</button>
+        </div>
+      </section>
+
+      <!-- Node Workbench -->
+      <section class="workbench" aria-label="代理节点列表">
+        <div class="workbench-head" id="workbench-head" hidden>
+          <div>节点与协议</div>
+          <div>本地 HTTP 转发入口</div>
+          <div>出口 IP / 延迟</div>
+          <div>转发状态</div>
+          <div class="text-right">操作</div>
+        </div>
+
+        <div id="node-list-container"></div>
+      </section>
+    </main>
+
+    <!-- Add Node Modal -->
+    <div class="modal-backdrop" id="add-modal" hidden>
+      <section class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="add-modal-title">
+        <div class="modal-header">
+          <div>
+            <h2 id="add-modal-title">添加代理节点</h2>
+            <p>自动分配独立本地 HTTP 转发端口，支持 HTTP / HTTPS / SOCKS5 / SOCKS5H / VLESS。</p>
+          </div>
+          <button type="button" class="btn btn-icon btn-close" data-close="add-modal" aria-label="关闭弹窗">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div class="modal-tabs" role="tablist">
+          <button type="button" class="modal-tab active" data-tab="single" role="tab" aria-selected="true">单个添加</button>
+          <button type="button" class="modal-tab" data-tab="batch" role="tab" aria-selected="false">批量导入</button>
+        </div>
+
+        <form id="single-add-form" class="modal-body">
+          <div class="field">
+            <label for="single-input">代理链接（可选前缀名称）</label>
+            <input type="text" id="single-input" required autocomplete="off" spellcheck="false" placeholder="例如：香港节点 socks5://user:pass@host:1080 或 vless://..." />
+            <div class="protocol-hints">
+              <span class="proto-chip proto-vless">vless://</span>
+              <span class="proto-chip proto-socks5">socks5://</span>
+              <span class="proto-chip proto-socks5h">socks5h://</span>
+              <span class="proto-chip proto-https">https://</span>
+              <span class="proto-chip proto-http">http://</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="single-name">自定义节点名称 <span class="label-opt">（可选，留空自动识别）</span></label>
+            <input type="text" id="single-name" maxlength="80" autocomplete="off" placeholder="留空则使用前缀名、VLESS #备注名或自动生成" />
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="single-autostart" checked />
+            <span>添加后立即启动本地 HTTP 转发端口</span>
+          </label>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-subtle" data-close="add-modal">取消</button>
+            <button type="submit" class="btn btn-primary" id="btn-single-submit">
+              <span>确认添加</span>
+            </button>
+          </div>
+        </form>
+
+        <form id="batch-add-form" class="modal-body" hidden>
+          <div class="field">
+            <div class="field-label-row">
+              <label for="batch-input">多行节点列表（每行一条，支持“名称 链接”或纯链接）</label>
+              <span class="batch-count" id="batch-count">已识别 0 条</span>
+            </div>
+            <textarea id="batch-input" rows="7" spellcheck="false" placeholder="新加坡节点 socks5://user:pass@1.2.3.4:1080&#10;vless://uuid@example.com:443?encryption=none&security=tls&type=ws&path=%2Fws#美国节点&#10;http://proxy.example.com:8080"></textarea>
+            <small class="field-hint">以 # 开头的行会被忽略，单次最多导入 100 条节点。</small>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="batch-autostart" checked />
+            <span>导入后立即启动全部本地转发端口</span>
+          </label>
+
+          <div class="batch-errors" id="batch-errors" hidden></div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-subtle" data-close="add-modal">取消</button>
+            <button type="submit" class="btn btn-primary" id="btn-batch-submit">
+              <span>批量导入</span>
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div class="modal-backdrop" id="delete-modal" hidden>
+      <section class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+        <div class="danger-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+        </div>
+        <h2 id="delete-modal-title">确认删除节点？</h2>
+        <p class="delete-desc" id="delete-modal-desc"></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-subtle" data-close="delete-modal">取消</button>
+          <button type="button" class="btn btn-danger" id="btn-confirm-delete">确认删除</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Upstream Allowlist Slide-over Drawer -->
+    <div class="drawer-backdrop" id="allowlist-drawer" hidden>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+        <div class="drawer-header">
+          <div>
+            <h2 id="drawer-title">上游白名单 · SSRF 防护</h2>
+            <p>控制允许作为上游代理的内网或回环地址</p>
+          </div>
+          <button type="button" class="btn btn-icon" data-close="allowlist-drawer" aria-label="关闭抽屉">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div class="drawer-body">
+          <div class="info-callout">
+            <strong>默认安全策略</strong>
+            <p>公网代理节点不受影响。为防止 SSRF 与代理回环，默认拒绝 <code>127.0.0.0/8</code>、<code>10.0.0.0/8</code>、<code>172.16.0.0/12</code>、<code>192.168.0.0/16</code>、<code>169.254.0.0/16</code> 及 IPv6 回环/私网地址。</p>
+            <p>若需串联本机 Clash / v2ray / 局域网代理作为上游，请将对应 IP 或网段加入白名单，保存后立即生效。</p>
+          </div>
+
+          <div class="field">
+            <label for="allowlist-input">放行规则（逗号分隔，支持域名、IP、IPv4 CIDR）</label>
+            <input type="text" id="allowlist-input" autocomplete="off" spellcheck="false" placeholder="例如：127.0.0.1,192.168.0.0/16,proxy.internal" />
+          </div>
+
+          <div class="field">
+            <label>快捷添加常用内网规则</label>
+            <div class="preset-chips">
+              <button type="button" class="preset-chip" data-preset="127.0.0.1">+ 127.0.0.1</button>
+              <button type="button" class="preset-chip" data-preset="localhost">+ localhost</button>
+              <button type="button" class="preset-chip" data-preset="192.168.0.0/16">+ 192.168.0.0/16</button>
+              <button type="button" class="preset-chip" data-preset="10.0.0.0/8">+ 10.0.0.0/8</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>当前规则条目</label>
+            <div class="rule-tags" id="allowlist-tags"></div>
+          </div>
+        </div>
+
+        <div class="drawer-footer">
+          <button type="button" class="btn btn-subtle" data-close="allowlist-drawer">关闭</button>
+          <button type="button" class="btn btn-primary" id="btn-save-allowlist">保存并生效</button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Toast Region -->
+    <div class="toast-region" id="toast-region" aria-live="polite"></div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
